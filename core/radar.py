@@ -8,10 +8,71 @@ import numpy as np
 # error message instead of crashing at startup.
 
 
-def build_config():
+# ── Which chirp the radar runs ──────────────────────────────────────────────
+# "current": the chirp of the change note of 2026-10-19 (0.3 ms, 1 MHz, high-
+# pass 20 kHz). "previous": the one before it (0.2 ms, 2 MHz, high-pass 80 kHz),
+# which the starter model's recordings were made with; the Test tab's
+# "Previous radar chirp" turns it on. It is not saved: the app always starts
+# on the current chirp. The web version does the same (registers_tr13c_previous.js).
+CHIRP_CURRENT_S = 0.0003
+CHIRP_PREVIOUS_S = 0.0002
+_PREVIOUS = {"chirp_repetition_time_s": CHIRP_PREVIOUS_S,
+             "sample_rate_Hz": 2e6, "hp_cutoff_Hz": 80000}
+_MAX_SPEED_CURRENT = 4.112380411522634     # the reference script's, for 0.3 ms
+
+_chirp = "current"
+_running_chirp_s = None                    # the chirp of the radar running now
+_listeners = []
+
+
+def radar_chirp() -> str:
+    """The chosen chirp: "current" or "previous"."""
+    return _chirp
+
+
+def radar_chirp_s(mode: str | None = None) -> float:
+    return CHIRP_PREVIOUS_S if (mode or _chirp) == "previous" else CHIRP_CURRENT_S
+
+
+def running_chirp_s() -> float:
+    """The chirp spacing of the frames arriving now (the chosen one when stopped)."""
+    return _running_chirp_s or radar_chirp_s()
+
+
+def set_radar_chirp(mode: str):
+    """Choose the chirp; listeners (the bridge restarts a running radar) are told."""
+    global _chirp
+    mode = "previous" if mode == "previous" else "current"
+    if mode == _chirp:
+        return
+    _chirp = mode
+    for fn in list(_listeners):
+        try:
+            fn(mode)
+        except Exception:
+            pass
+
+
+def on_radar_chirp_change(fn):
+    _listeners.append(fn)
+
+
+def max_speed_for(chirp_s: float | None) -> float:
+    """The Doppler axis edge, m/s: a shorter chirp sees faster speeds."""
+    chirp_s = float(chirp_s or CHIRP_CURRENT_S)
+    return _MAX_SPEED_CURRENT * CHIRP_CURRENT_S / chirp_s
+
+
+def current_max_speed() -> float:
+    """The Doppler axis edge for the frames arriving now."""
+    return max_speed_for(running_chirp_s())
+
+
+def build_config(chirp: str = "current"):
     """
     Build radar config matching cfg_simo_chirp.json + cfg_simo_seq.json
     so that the live stream matches the data used for model training.
+    chirp="previous" gives the settings before the change note.
     """
     from ifxradarsdk.fmcw.types import FmcwSimpleSequenceConfig
     cfg = FmcwSimpleSequenceConfig()
@@ -31,6 +92,10 @@ def build_config():
     cfg.chirp.lp_cutoff_Hz       = 500000
     cfg.chirp.hp_cutoff_Hz       = 20000
     cfg.chirp.if_gain_dB         = 33
+    if chirp == "previous":
+        cfg.chirp_repetition_time_s = _PREVIOUS["chirp_repetition_time_s"]
+        cfg.chirp.sample_rate_Hz    = _PREVIOUS["sample_rate_Hz"]
+        cfg.chirp.hp_cutoff_Hz      = _PREVIOUS["hp_cutoff_Hz"]
     return cfg
 
 
@@ -54,15 +119,20 @@ class RadarStream:
                 "Install it from the SDK wheel provided with your radar hardware."
             )
 
+        global _running_chirp_s
         self._device = DeviceFmcw()
-        cfg = build_config()
+        cfg = build_config(_chirp)
         sequence = self._device.create_simple_sequence(cfg)
         self._device.set_acquisition_sequence(sequence)
+        # The exact value: the SDK hands it back as a float32 (0.000300000014)
+        _running_chirp_s = radar_chirp_s(_chirp)
         self._running = True
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
 
     def stop(self):
+        global _running_chirp_s
+        _running_chirp_s = None
         self._running = False
         if self._thread:
             self._thread.join(timeout=2.0)

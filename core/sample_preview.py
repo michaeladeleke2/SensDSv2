@@ -24,6 +24,7 @@ import io
 import numpy as np
 
 from core import range_map as RM
+from core.radar import max_speed_for
 from core.reference_image import (
     REF_ANTENNA, REF_MAX_SPEED_M_S, current_jet_vmin, import_reference,
 )
@@ -33,14 +34,16 @@ DOPPLER_FIGSIZE = (6.4, 4.8)      # inches; the Visualize tab's "Wide 6.4 x 4.8 
 # itself out again at any size; drawn at the spectrogram's width so the text
 # stays readable in the panel.
 RANGE_FIGSIZE = (6.4, 3.6)
+
 DPI = 100
 
 
-def compute(cube, mode=None) -> dict:
+def compute(cube, mode=None, chirp_s=None) -> dict:
     """
     cube: (n_frame, n_ant, n_chirp, n_sample). Returns dict(doppler (n_frame,
     bins) dB oldest first, range_map (n_frame, n_bins) dB, range_m, n_frame,
-    mode).
+    mode, chirp_s). chirp_s: the chirp spacing the sample was recorded
+    with (capture_info.json), for its speed range.
     """
     cube = np.asarray(cube)
     if cube.ndim != 4:
@@ -56,7 +59,8 @@ def compute(cube, mode=None) -> dict:
     v1, _ = RM.import_range_map()
     range_map_db, range_m = v1.compute_range_map(cube, antenna=RM.ANTENNA, mode=mode)
     return {"doppler": np.array(history, copy=True), "range_map": range_map_db,
-            "range_m": range_m, "n_frame": n_frame, "mode": mode}
+            "range_m": range_m, "n_frame": n_frame, "mode": mode,
+            "chirp_s": chirp_s}
 
 
 def _png(fig, figsize, dpi):
@@ -84,7 +88,7 @@ def render_doppler(pre: dict, scale: float = 1.0) -> bytes:
     n = pre["n_frame"]
     plot = ref.LiveSpectrogramPlot(
         history_length=n,
-        max_speed_m_s=REF_MAX_SPEED_M_S,
+        max_speed_m_s=max_speed_for(pre.get("chirp_s")),
         jet_vmin=current_jet_vmin(),
         title="Doppler Spectrogram",
         orientation=ref.ORIENT_FRAME_X,

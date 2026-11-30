@@ -708,6 +708,13 @@ class VisualizeTab(QtWidgets.QWidget):
         self._close_range()
         self._sync_main_view()
 
+    def on_radar_chirp_changed(self, mode: str):
+        # The plot's speed range is fixed when it is built, so rebuild it.
+        if self._reference is not None:
+            self._close_reference()
+            self._sync_main_view()
+        self._update_readout()
+
     def _on_ref_noise_toggled(self, on: bool):
         from core.reference_image import set_reduce_noise
         set_reduce_noise(on)
@@ -826,15 +833,17 @@ class VisualizeTab(QtWidgets.QWidget):
             return
         ref = self._reference
         if ref is not None:
-            from core.reference_image import REF_ANTENNA, REF_MAX_SPEED_M_S
+            from core.reference_image import REF_ANTENNA
+            from core.radar import current_max_speed, radar_chirp
             frames = ref.history_length
+            chirp_note = " (previous chirp)" if radar_chirp() == "previous" else ""
             # Same column layout as the SensDS readout below; kept short
             # because long lines push the 300 px panel wider than it is.
             self._readout.setText(
                 f"Drawn by       reference script\n"
                 f"Antenna        {REF_ANTENNA}\n"
                 f"History        {frames} frames ({frames / 10:.0f} s)\n"
-                f"Velocity       +/-{REF_MAX_SPEED_M_S:.2f} m/s\n"
+                f"Velocity       +/-{current_max_speed():.2f} m/s{chirp_note}\n"
                 f"Color floor    {ref.jet_vmin:.0f} dB (jet_vmin)\n"
                 f"Redraw         {ref.redraws_per_second:.0f} per second\n"
                 f"Toward radar   below the center"

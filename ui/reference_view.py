@@ -111,9 +111,10 @@ class ReferenceSpectrogramView(QtWidgets.QWidget):
 
         try:
             ref = import_reference()
+            from core.radar import current_max_speed
             self._plot = ref.LiveSpectrogramPlot(
                 history_length=history_length,
-                max_speed_m_s=REF_MAX_SPEED_M_S,
+                max_speed_m_s=current_max_speed(),
                 jet_vmin=self._jet_vmin,
                 orientation=ref.ORIENT_FRAME_X,
             )
@@ -363,9 +364,10 @@ class ReferenceRecordedView(QtWidgets.QWidget):
         was_interactive = plt.isinteractive()
         plt.ioff()
         try:
+            from core.radar import current_max_speed
             fig = self._ref.plot_recorded_spectrogram(
                 spectrogram,
-                max_speed_m_s=REF_MAX_SPEED_M_S,
+                max_speed_m_s=current_max_speed(),
                 jet_vmin=jet_vmin,
             )
         except Exception as e:

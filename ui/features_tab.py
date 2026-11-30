@@ -173,7 +173,10 @@ class _PreviewJob(QtCore.QRunnable):
 
     def run(self):
         try:
-            outcome = ("ready", SP.compute(np.load(self._path), mode=self._mode))
+            from core.physical_features import chirp_for_folder
+            chirp_s = chirp_for_folder(os.path.dirname(self._path))
+            outcome = ("ready", SP.compute(np.load(self._path), mode=self._mode,
+                                           chirp_s=chirp_s))
         except Exception as e:
             outcome = ("failed", str(e))
         try:

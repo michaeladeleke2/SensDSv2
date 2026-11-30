@@ -226,9 +226,11 @@ class CurveFitTab(QtWidgets.QWidget):
         self._freq_bins = method_freq_bins(self._method)
         cols_per_frame = method_cols_per_frame(self._method)
         # The Infineon picture spans the reference script's velocity axis,
-        # +/-4.11 m/s for the 0.3 ms chirp (the change note's speed axis); the
-        # STFT method keeps its own.
-        self._max_vel = (REF_MAX_SPEED_M_S if self._method == METHOD_INFINEON
+        # +/-4.11 m/s for the 0.3 ms chirp (the change note's speed axis), or
+        # +/-6.17 m/s while the radar runs the previous 0.2 ms chirp; the STFT
+        # method keeps its own.
+        from core.radar import current_max_speed
+        self._max_vel = (current_max_speed() if self._method == METHOD_INFINEON
                          else method_max_velocity(self._method))
         self._cols_per_second = max(1, int(round(cols_per_frame / FRAME_TIME_S)))
         self._width = max(2, int(round(DISPLAY_SECONDS * self._cols_per_second)))
@@ -730,6 +732,17 @@ class CurveFitTab(QtWidgets.QWidget):
         except Exception as e:
             self._set_status(f"Reference drawing unavailable: {e}", error=True)
             return False
+
+    def on_radar_chirp_changed(self, mode):
+        """A new chirp has a new speed range: start the picture over at it."""
+        if self._frozen:
+            self._resume()
+        self._clear_trace(quiet=True)
+        self._raw_frames.clear()
+        self._apply_method_dims()
+        self._col = 0
+        self._rescale_axes()
+        self._refresh_image()
 
     def _resume(self):
         self._frozen = False

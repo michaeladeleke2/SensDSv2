@@ -14,7 +14,7 @@ from ui.train_tab import TrainTab
 from ui.test_tab import TestTab
 from ui.results_tab import ResultsTab
 from ui.vex_aim_tab import VexAimTab
-from core.radar import RadarStream
+from core.radar import RadarStream, on_radar_chirp_change, set_radar_chirp
 from core.processing import SpectrogramProcessor
 
 
@@ -271,6 +271,14 @@ class RadarBridge(QtCore.QObject):
         self._stream.stop()
         self._streaming = False
 
+    def restart_stream(self):
+        """Restart a running radar, so a new chirp (core/radar.py) takes effect."""
+        if not self._streaming:
+            return
+        with_display = self._display_worker is not None
+        self.stop_stream()
+        self.start_stream(with_display=with_display)
+
     def shutdown(self):
         """Full teardown — stop stream and release all resources."""
         self.stop_stream()
@@ -423,6 +431,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self._status_label.setObjectName("status_label")
         layout.addWidget(self._status_label)
 
+        # Shown while the radar runs the previous chirp (Test tab option);
+        # clicking it switches back to the current chirp.
+        self._chirp_chip = QtWidgets.QPushButton("Previous chirp 0.2 ms  ✕")
+        self._chirp_chip.setToolTip(
+            "The radar is running the previous chirp (0.2 ms), the one the\n"
+            "starter model's recordings were made with. Click to switch back\n"
+            "to the current chirp (0.3 ms).")
+        self._chirp_chip.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self._chirp_chip.setStyleSheet(
+            "QPushButton { background: #e67e22; color: white; border: none;"
+            " border-radius: 10px; padding: 3px 10px; font-size: 12px;"
+            " font-weight: bold; }"
+            "QPushButton:hover { background: #d35400; }")
+        self._chirp_chip.clicked.connect(lambda: set_radar_chirp("current"))
+        self._chirp_chip.setVisible(False)
+        layout.addWidget(self._chirp_chip)
+
         # Timer
         self._timer_label = QtWidgets.QLabel("00:00")
         self._timer_label.setObjectName("timer_label")
@@ -496,6 +521,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # Wire stream_needed signals so each tab controls its own radar streaming
         self._test_tab.stream_needed.connect(self._on_test_stream_needed)
         self._vex_tab.stream_needed.connect(self._on_vex_stream_needed)
+
+        # The radar's chirp (Test tab option, or the top bar chip to go back)
+        on_radar_chirp_change(self._on_radar_chirp)
 
         self._tabs.tabBarClicked.connect(self._on_tab_clicked)
         # currentChanged fires after the tab has actually switched
@@ -610,6 +638,20 @@ class MainWindow(QtWidgets.QMainWindow):
             # Game tabs already emit stream_needed(False) via the stop calls
             # above; everything else stops the radar directly.
             self._bridge.stop_stream()
+
+    def _on_radar_chirp(self, mode: str):
+        """The chirp changed: restart a running radar, and redraw speed axes."""
+        self._chirp_chip.setVisible(mode == "previous")
+        if self._bridge is not None:
+            self._bridge.restart_stream()
+        for fn in (getattr(self._visualize_tab, "on_radar_chirp_changed", None),
+                   getattr(self._curve_fit_tab, "on_radar_chirp_changed", None),
+                   getattr(self._test_tab, "on_radar_chirp_changed", None)):
+            if fn is not None:
+                try:
+                    fn(mode)
+                except Exception:
+                    pass
 
     # ── stream_needed handlers (called from tab signals) ─────────────────────
 

@@ -12,6 +12,7 @@ from core.platform_utils import min_infer_gap_s
 from ui import HintCard, _scrollable_left, GestureWindowBar
 from ui.spectrogram_widget import DB_MIN, DB_MAX, FREQ_BINS, MAX_VELOCITY, FRAME_TIME_S
 from core import starter_model as SM
+from core.radar import running_chirp_s, set_radar_chirp
 
 
 MODELS_ROOT = os.path.join(os.path.expanduser("~"), "SensDSv2_data", "models")
@@ -189,7 +190,8 @@ def _apply_jet(normalized):
     return (np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)
 
 
-def _frames_to_pil(frames, previous: bool = False, n_frames: int | None = None):
+def _frames_to_pil(frames, previous: bool = False, n_frames: int | None = None,
+                   chirp_s: float | None = None):
     """
     Convert raw radar frames → the PIL spectrogram image the model is given.
 
@@ -204,6 +206,8 @@ def _frames_to_pil(frames, previous: bool = False, n_frames: int | None = None):
     model (core/previous_picture.py).
     n_frames: how many of the last frames to draw (default EPOCH_FRAMES; the
     Test tab passes _MODEL_FRAMES, a Collect sample of "3 s").
+    chirp_s: the chirp the frames were recorded with; with the previous chirp
+    the previous drawing needs no speed stretch.
     """
     from PIL import Image
     from core.processing import EPOCH_FRAMES, epoch_spectrogram_db, image_rows
@@ -218,8 +222,8 @@ def _frames_to_pil(frames, previous: bool = False, n_frames: int | None = None):
             stack = stack[:, np.newaxis]
 
         if previous:
-            from core.previous_picture import previous_image
-            return previous_image(stack)
+            from core.previous_picture import previous_image, speed_ratio
+            return previous_image(stack, None if chirp_s is None else speed_ratio(chirp_s))
 
         from core.processing import METHOD_INFINEON, get_method
         if get_method() == METHOD_INFINEON:
@@ -390,9 +394,11 @@ class InferenceWorker(QtCore.QObject):
     error  = QtCore.pyqtSignal(str)
     done   = QtCore.pyqtSignal()
 
-    def __init__(self, frames, model, hf_processor, id2label, previous=False, n_frames=None):
+    def __init__(self, frames, model, hf_processor, id2label, previous=False, n_frames=None,
+                 chirp_s=None):
         super().__init__()
         self._frames = frames
+        self._chirp_s = chirp_s
         self._previous = previous
         self._n_frames = n_frames
         self._model = model
@@ -415,7 +421,8 @@ class InferenceWorker(QtCore.QObject):
                 )
                 return
 
-            img = _frames_to_pil(self._frames, self._previous, self._n_frames)
+            img = _frames_to_pil(self._frames, self._previous, self._n_frames,
+                                 self._chirp_s)
             if img is None:
                 self.error.emit("Not enough frames for inference.")
                 return
@@ -1160,6 +1167,7 @@ class TestTab(QtWidgets.QWidget):
         self._maze_frames: list = []
         self._capture_target = _MODEL_FRAMES
         self._last_n_frames = _MODEL_FRAMES
+        self._last_chirp_s = None
         self._mazes_solved = 0
         # 0=Easy(4×5), 1=Medium(5×7), 2=Hard(7×9)
         self._maze_difficulty = 1
@@ -1197,6 +1205,14 @@ class TestTab(QtWidgets.QWidget):
         self._setup_ui()
 
     # ── public interface ──────────────────────────────────────────────────────
+
+    def on_radar_chirp_changed(self, mode: str):
+        """The radar's chirp changed (here or from the top bar chip)."""
+        self._previous_chirp_chk.blockSignals(True)
+        self._previous_chirp_chk.setChecked(mode == "previous")
+        self._previous_chirp_chk.blockSignals(False)
+        # Frames of two chirps must not end up in one picture.
+        self._frame_buf.clear()
 
     def on_raw_frame(self, frame: np.ndarray):
         self._frame_buf.append(frame)
@@ -1323,6 +1339,24 @@ class TestTab(QtWidgets.QWidget):
             "other tabs stay as they are.")
         self._previous_chk.setStyleSheet("font-size: 12px;")
         layout.addWidget(self._previous_chk)
+
+        # Run the radar itself on the chirp the starter model's recordings
+        # were made with (core/radar.py). Every tab gets these frames; the top
+        # bar shows a chip while it is on. Not saved: off after a restart.
+        self._previous_chirp_chk = QtWidgets.QCheckBox("Previous radar chirp (0.2 ms)")
+        self._previous_chirp_chk.setToolTip(
+            "Reprogram the radar with the chirp the starter model's recordings\n"
+            "were made with (0.2 ms, 2 MHz, high-pass 80 kHz), the settings from\n"
+            "before the October change. With it on, the previous spectrogram\n"
+            "needs no speed stretch.\n\n"
+            "Every tab gets these frames: Visualize and Curve Fit show the larger\n"
+            "speed range (+/-6.17 m/s), and Collect warns before mixing chirps in\n"
+            "one folder. The orange chip at the top switches back. Off again when\n"
+            "SensDS restarts.")
+        self._previous_chirp_chk.setStyleSheet("font-size: 12px;")
+        self._previous_chirp_chk.toggled.connect(
+            lambda on: set_radar_chirp("previous" if on else "current"))
+        layout.addWidget(self._previous_chirp_chk)
 
         layout.addWidget(self._divider())
 
@@ -1749,7 +1783,8 @@ class TestTab(QtWidgets.QWidget):
             return
         try:
             pil_img = _frames_to_pil(frames, self._previous_chk.isChecked(),
-                                     self._last_n_frames or _MODEL_FRAMES)
+                                     self._last_n_frames or _MODEL_FRAMES,
+                                     self._last_chirp_s)
             if pil_img is None:
                 return
             # PIL → numpy → QImage → QPixmap
@@ -2275,11 +2310,12 @@ class TestTab(QtWidgets.QWidget):
 
         self._last_frames = list(frames)   # remember for spectrogram preview
         self._last_n_frames = n_frames
+        self._last_chirp_s = running_chirp_s()
         self._inference_running = True
 
         worker = InferenceWorker(
             frames, self._model, self._hf_processor, self._id2label,
-            self._previous_chk.isChecked(), n_frames,
+            self._previous_chk.isChecked(), n_frames, self._last_chirp_s,
         )
         thread = QtCore.QThread(self)
         worker.moveToThread(thread)

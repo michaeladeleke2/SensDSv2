@@ -3,7 +3,7 @@ import os
 import time
 import numpy as np
 
-from core.physical_features import CHIRP_REP_S
+from core.radar import running_chirp_s
 from PyQt6 import QtWidgets, QtCore, QtGui
 from scipy.ndimage import gaussian_filter
 from core.processing import (
@@ -62,7 +62,7 @@ def write_capture_info(folder: str, method: str, flipped: bool):
         "updated": time.strftime("%Y-%m-%d %H:%M:%S"),
         # The chirp spacing the radar ran with, so the Analysis tab reads the
         # raw samples' Doppler velocities on the right scale.
-        "chirp_repetition_time_s": CHIRP_REP_S,
+        "chirp_repetition_time_s": running_chirp_s(),
     }
     if renderer == "reference":
         info["jet_vmin"] = current_jet_vmin()
@@ -108,6 +108,13 @@ def capture_mismatch(folder: str, method: str, flipped: bool) -> str:
             diffs.append("the Reduce noise setting was different")
     elif bool(info.get("velocity_flipped")) != bool(flipped):
         diffs.append("velocity axis was the other way up")
+    # The previous chirp (Test tab option) covers 1.5 times the speeds, so the
+    # same gesture is drawn at another height.
+    old_chirp = info.get("chirp_repetition_time_s")
+    now_chirp = running_chirp_s()
+    if old_chirp is not None and abs(float(old_chirp) - now_chirp) > 1e-9:
+        diffs.append(f"they were recorded with the {float(old_chirp) * 1000:g} ms "
+                     f"chirp and the radar is on the {now_chirp * 1000:g} ms chirp now")
     if not diffs:
         return ""
     # Old coloring has no setting to switch back to; the only fix is a clean
