@@ -1264,7 +1264,7 @@ class TestTab(QtWidgets.QWidget):
         layout.addWidget(heading)
 
         subtitle = QtWidgets.QLabel(
-            "Start with the six-gesture starter model, or load your own, then pick a game mode!")
+            "Start with the three-gesture starter model, or load your own, then pick a game mode!")
         subtitle.setWordWrap(True)
         subtitle.setObjectName("test_subtitle")
         layout.addWidget(subtitle)
@@ -1284,11 +1284,11 @@ class TestTab(QtWidgets.QWidget):
         load_btn.clicked.connect(self._load_model)
         layout.addWidget(load_btn)
 
-        self._starter_btn = QtWidgets.QPushButton("⭐  Use Starter Model (6 gestures)")
+        self._starter_btn = QtWidgets.QPushButton("⭐  Use Starter Model (3 gestures)")
         self._starter_btn.setToolTip(
-            "The six-gesture model that comes with SensDS: idle, push, swipe down,\n"
-            "swipe left, swipe right, swipe up. Downloaded once (about 170 MB),\n"
-            "then kept in SensDSv2_data/models/starter_six_class.")
+            "The three-gesture model that comes with SensDS: idle, push, swipe right.\n"
+            "Downloaded once (about 170 MB), then kept in\n"
+            "SensDSv2_data/models/starter_three_class.")
         self._starter_btn.setStyleSheet("""
             QPushButton {
                 background: white; border: 1px solid #1a3a5c; border-radius: 6px;
@@ -1859,7 +1859,7 @@ class TestTab(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(0, self._use_starter)
 
     def _use_starter(self):
-        """Load the six-gesture starter model (downloading it the first time)."""
+        """Load the three-gesture starter model (downloading it the first time)."""
         if self._loading:
             return
         self._starter_tried = True

@@ -1,5 +1,5 @@
 """
-Tests for the Test tab's team feedback: the six-gesture starter model as the
+Tests for the Test tab's team feedback: the three-gesture starter model as the
 default (downloaded once, checked, saved as a float32 model folder) and a
 maze move for every class of the loaded model.
 
@@ -91,7 +91,7 @@ def test_the_starter_model_downloads_once_and_is_saved_as_float32(monkeypatch):
     server, site, weights = _fake_site(tmp)
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
-        dest = os.path.join(tmp, "models", "starter_six_class")
+        dest = os.path.join(tmp, "models", "starter_three_class")
         monkeypatch.setattr(SM, "STARTER_DIR", dest)
         monkeypatch.setattr(SM, "_bundled_dir", lambda: os.path.join(tmp, "none"))
         assert SM.find_starter() is None
@@ -116,7 +116,7 @@ def test_the_starter_model_downloads_once_and_is_saved_as_float32(monkeypatch):
 
 def test_a_bundled_starter_model_is_used_first(monkeypatch):
     tmp = tempfile.mkdtemp()
-    bundled = os.path.join(tmp, "bundle", "models", "starter_six_class")
+    bundled = os.path.join(tmp, "bundle", "models", "starter_three_class")
     os.makedirs(bundled)
     for f in ("config.json", "preprocessor_config.json", "model.safetensors"):
         Path(bundled, f).write_text("x")

@@ -1,9 +1,11 @@
 """
 core/starter_model.py
 
-The starter model: a six-gesture model (idle, push, swipe_down, swipe_left,
-swipe_right, swipe_up) that students can use in the Test tab and the Maze
-before training their own.
+The starter model: a three-gesture model (idle, push, swipe_right) that
+students can use in the Test tab and the Maze before training their own. It
+replaced the six-gesture model on 2026-11-30: on 92 recordings of idle and push
+it got 96% right, drawn the previous way, where the six-gesture model got 32%
+(the web version's docs/procedures/test_model.md).
 
 At 343 MB it is too big for the git repository, so it is published once, with
 the web version of SensDS, as float16 weights split into parts (predictions
@@ -11,10 +13,10 @@ match the float32 original). The first time it is used it is downloaded from
 there, each part checked against the manifest, widened back to float32, and
 saved as an ordinary model folder:
 
-    ~/SensDSv2_data/models/starter_six_class/
+    ~/SensDSv2_data/models/starter_three_class/
 
 which "Load Model" can also open. A packaged app can carry the same folder as
-models/starter_six_class (main.spec bundles models/), and then nothing is
+models/starter_three_class (main.spec bundles models/), and then nothing is
 downloaded.
 """
 
@@ -27,9 +29,9 @@ import sys
 import tempfile
 import urllib.request
 
-STARTER_URL = "https://michaeladeleke2.github.io/sensds-web/assets/models/six_class/"
-STARTER_NAME = "Starter model: six gestures"
-FOLDER = "starter_six_class"
+STARTER_URL = "https://michaeladeleke2.github.io/sensds-web/assets/models/three_class/"
+STARTER_NAME = "Starter model: three gestures"
+FOLDER = "starter_three_class"
 MODELS_ROOT = os.path.join(os.path.expanduser("~"), "SensDSv2_data", "models")
 STARTER_DIR = os.path.join(MODELS_ROOT, FOLDER)
 _FILES = ("config.json", "preprocessor_config.json", "model.safetensors")
