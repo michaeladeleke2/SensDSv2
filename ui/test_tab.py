@@ -12,7 +12,7 @@ from core.platform_utils import min_infer_gap_s
 from ui import HintCard, _scrollable_left, GestureWindowBar
 from ui.spectrogram_widget import DB_MIN, DB_MAX, FREQ_BINS, MAX_VELOCITY, FRAME_TIME_S
 from core import starter_model as SM
-from core.radar import running_chirp_s, set_radar_chirp
+from core.radar import current_frame_s, frames_for, running_chirp_s, set_radar_chirp
 
 
 MODELS_ROOT = os.path.join(os.path.expanduser("~"), "SensDSv2_data", "models")
@@ -32,21 +32,21 @@ _PRED_CACHE_FRAMES = 2     # frames to reuse before re-running inference
 # On MPS/CUDA the gap is shorter because inference is hardware-accelerated.
 _MIN_INFER_GAP_S = min_infer_gap_s()
 
-# The model is shown as many frames as the Collect tab records for a sample:
-# round(duration / 0.15), so a "3 s" sample is 20 frames (about 2 s of radar),
-# which is also what the starter model was trained on. Try a Gesture takes
-# that many for its duration; RoboSoccer and the Maze take 20.
-def _frames_for(duration_s: float) -> int:
-    return max(1, round(duration_s / 0.15))        # collect_tab.py
+# The model is shown as many frames as the Collect tab records for a sample
+# (core/radar.py frames_for): a "3 s" sample is 52 frames, 2 s of radar at
+# 38.4 ms a frame (it was 20 at 0.1 s a frame). Try a Gesture takes that many
+# for its duration; RoboSoccer and the Maze take 52.
+_frames_for = frames_for
 
-
-_MODEL_FRAMES = _frames_for(3.0)   # 20
+_MODEL_FRAMES = _frames_for(3.0)   # 52
 
 # Maze: a countdown (3, 2, 1, GO!), then the next _MODEL_FRAMES frames are
 # captured and classified, the robot moves, and the next countdown starts, so
 # the gesture always falls inside the picture.
 _MAZE_COUNTDOWN_S = 3.0
-_FRAME_S = 0.1
+# The live buffer: 5 s of frames at the previous chirp's 39 per second (it was
+# 50, 5 s at 10 per second), more than one 52-frame picture
+_BUF_FRAMES = 200
 _BASE_SPEED = 2.0       # px per tick
 _PUSH_BURST = 20        # extra px spread across burst ticks
 _PUSH_BURST_TICKS = 10
@@ -1147,7 +1147,7 @@ class TestTab(QtWidgets.QWidget):
         self._hf_processor = None
         self._id2label: dict = {}
 
-        self._frame_buf: deque = deque(maxlen=50)   # 5 s at 10 fps — holds >1 full epoch
+        self._frame_buf: deque = deque(maxlen=_BUF_FRAMES)
         self._capturing = False
         self._capture_frames: list = []
 
@@ -2025,7 +2025,7 @@ class TestTab(QtWidgets.QWidget):
         self.stream_needed.emit(True)   # start radar for this capture window
         # If the radar stops sending, give up after three times the expected time
         QtCore.QTimer.singleShot(
-            int(self._capture_target * _FRAME_S * 3000 + 2000), self._capture_done
+            int(self._capture_target * current_frame_s() * 3000 + 2000), self._capture_done
         )
 
     def _capture_done(self):
@@ -2208,13 +2208,13 @@ class TestTab(QtWidgets.QWidget):
             self._maze_phase = "capture"
             self._maze_frames = []
             # If the radar stops sending, give up after three times the expected time
-            self._maze_phase_end = now + _MODEL_FRAMES * _FRAME_S * 3 + 2
+            self._maze_phase_end = now + _MODEL_FRAMES * current_frame_s() * 3 + 2
         if self._maze_phase == "capture":
             if now > self._maze_phase_end:
                 self._set_status("⚠️ No radar frames. Is the radar connected?", "#c0392b")
                 self._maze_countdown()
                 return
-            left = max(0, _MODEL_FRAMES - len(self._maze_frames)) * _FRAME_S
+            left = max(0, _MODEL_FRAMES - len(self._maze_frames)) * current_frame_s()
             self._gesture_bar.show_capture(left)
             self._maze_widget.set_overlay("go")
         elif self._maze_phase == "reading":

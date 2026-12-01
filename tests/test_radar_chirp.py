@@ -49,7 +49,21 @@ def test_previous_config_is_the_one_before_the_change_note():
     assert cur["sample_rate_Hz"] == pytest.approx(1e6)
     assert cur["hp_cutoff_Hz"] == 20000
     differ = {k for k in cur if cur[k] != prev[k]}
-    assert differ == {"chirp_repetition_time_s", "sample_rate_Hz", "hp_cutoff_Hz"}
+    assert differ == {"chirp_repetition_time_s", "sample_rate_Hz", "hp_cutoff_Hz",
+                      "frame_repetition_time_s"}
+    # A frame lasts its chirps: num_chirps x chirp (checked on the radar: 26.07
+    # and 39.08 frames per second, the SDK accepts both exactly)
+    assert cur["frame_repetition_time_s"] == pytest.approx(0.0384)
+    assert prev["frame_repetition_time_s"] == pytest.approx(0.0256)
+
+
+def test_frame_time_and_frames_per_sample():
+    assert R.frame_time_for(0.0003) == 0.0384
+    assert R.frame_time_for(0.0002) == 0.0256
+    assert R.current_frame_s() == 0.0384
+    R.set_radar_chirp("previous")
+    assert R.current_frame_s() == 0.0256
+    assert R.frames_for(3.0) == 52                  # does not change with the chirp
 
 
 def test_max_speed_for_chirp():
@@ -82,7 +96,14 @@ def test_collect_records_and_checks_the_chirp(tmp_path):
     open(os.path.join(folder, "sample_001.npy"), "wb").close()
     write_capture_info(folder, METHOD_INFINEON, True)
     with open(os.path.join(folder, "capture_info.json")) as f:
-        assert json.load(f)["chirp_repetition_time_s"] == pytest.approx(0.0003)
+        info = json.load(f)
+    assert info["chirp_repetition_time_s"] == pytest.approx(0.0003)
+    assert info["frame_repetition_time_s"] == 0.0384
+    from core.physical_features import frame_for_folder
+    assert frame_for_folder(folder) == 0.0384
+    os.remove(os.path.join(folder, "capture_info.json"))
+    assert frame_for_folder(folder) == 0.1          # recorded before the rule
+    write_capture_info(folder, METHOD_INFINEON, True)
     assert capture_mismatch(folder, METHOD_INFINEON, True) == ""
     R.set_radar_chirp("previous")
     msg = capture_mismatch(folder, METHOD_INFINEON, True)

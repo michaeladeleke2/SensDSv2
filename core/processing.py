@@ -34,7 +34,7 @@ from collections import deque
 N_CHIRPS         = 128
 N_SAMPLES        = 256
 N_ANTENNAS       = 3
-FRAME_TIME_S     = 0.10
+FRAME_TIME_S     = 0.0384  # num_chirps x 0.3 ms chirp (core/radar.py; it was 0.1)
 CHIRP_REP_TIME_S = 0.0002
 PRF              = 1.0 / CHIRP_REP_TIME_S          # 5 000 Hz
 FC_HZ            = (58.0e9 + 63.5e9) / 2           # ≈ 60.75 GHz

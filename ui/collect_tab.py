@@ -3,7 +3,7 @@ import os
 import time
 import numpy as np
 
-from core.radar import running_chirp_s
+from core.radar import frame_time_for, frames_for, running_chirp_s
 from PyQt6 import QtWidgets, QtCore, QtGui
 from scipy.ndimage import gaussian_filter
 from core.processing import (
@@ -63,6 +63,9 @@ def write_capture_info(folder: str, method: str, flipped: bool):
         # The chirp spacing the radar ran with, so the Analysis tab reads the
         # raw samples' Doppler velocities on the right scale.
         "chirp_repetition_time_s": running_chirp_s(),
+        # Seconds per frame (num_chirps x chirp since 2026-12-01; 0.1 before),
+        # for the Analysis tab's times and speeds.
+        "frame_repetition_time_s": frame_time_for(running_chirp_s()),
     }
     if renderer == "reference":
         info["jet_vmin"] = current_jet_vmin()
@@ -877,7 +880,7 @@ class CollectTab(QtWidgets.QWidget):
             num_samples=self._total_samples,
             duration_s=duration_s,
             delay_s=self._delay.value(),
-            num_frames=max(1, round(duration_s / 0.15)),
+            num_frames=frames_for(duration_s),     # 52 for "3 s" (core/radar.py)
         )
         self._thread = QtCore.QThread()
         self._worker.moveToThread(self._thread)
@@ -964,7 +967,7 @@ class CollectTab(QtWidgets.QWidget):
 
             # --- Preview ---
             self._sync_preview_mode()
-            duration = n_frames * FRAME_TIME_S
+            duration = n_frames * frame_time_for(running_chirp_s())
             n_cols_display = display.shape[1]
             time_scale = duration / n_cols_display
             max_vel = method_max_velocity()

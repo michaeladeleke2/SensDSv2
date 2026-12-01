@@ -19,6 +19,39 @@ CHIRP_PREVIOUS_S = 0.0002
 _PREVIOUS = {"chirp_repetition_time_s": CHIRP_PREVIOUS_S,
              "sample_rate_Hz": 2e6, "hp_cutoff_Hz": 80000}
 _MAX_SPEED_CURRENT = 4.112380411522634     # the reference script's, for 0.3 ms
+NUM_CHIRPS = 128
+
+
+# ── Frame time ───────────────────────────────────────────────────────────────
+# A frame lasts its chirps: frame_repetition_time_s = num_chirps x
+# chirp_repetition_time_s (team rule, 2026-12-01; it was 0.1 s, 10 frames per
+# second). 128 x 0.3 ms = 38.4 ms, about 26 frames per second; the previous
+# chirp gives 128 x 0.2 ms = 25.6 ms, about 39. The SDK accepts both exactly
+# (checked on the radar). The web version does the same (src/config.js).
+def frame_time_for(chirp_s: float, num_chirps: int = NUM_CHIRPS) -> float:
+    return round(num_chirps * chirp_s, 9)
+
+
+FRAME_S_CURRENT = frame_time_for(CHIRP_CURRENT_S)     # 0.0384
+# Recordings made before the rule (no frame_repetition_time_s in their
+# capture_info.json) ran at 0.1 s per frame.
+FRAME_S_BEFORE = 0.1
+
+
+def current_frame_s() -> float:
+    """Seconds per frame for the chosen chirp: 0.0384, or 0.0256 for the previous one."""
+    return frame_time_for(radar_chirp_s())
+
+
+def frames_for(duration_s: float) -> int:
+    """
+    Frames in a Collect sample of duration_s, and what the model is shown:
+    round(duration / 0.15 * 0.1 / 0.0384), 52 for "3 s". With 0.1 s frames it
+    was round(duration / 0.15), 20 for "3 s"; the same 2 s of radar is 52
+    frames of 38.4 ms (team: "52 frames instead of 20"). It does not change
+    with the chirp. The web version's numFramesFor gives the same counts.
+    """
+    return max(1, round(duration_s / 0.15 * 0.1 / FRAME_S_CURRENT))
 
 _chirp = "current"
 _running_chirp_s = None                    # the chirp of the radar running now
@@ -77,9 +110,9 @@ def build_config(chirp: str = "current"):
     from ifxradarsdk.fmcw.types import FmcwSimpleSequenceConfig
     cfg = FmcwSimpleSequenceConfig()
     # ── Sequence (cfg_simo_seq.json) ─────────────────────────────────────────
-    cfg.frame_repetition_time_s = 0.10       # 10 fps
     cfg.chirp_repetition_time_s = 0.0003     # PRF = 3333 Hz
-    cfg.num_chirps              = 128
+    cfg.num_chirps              = NUM_CHIRPS
+    cfg.frame_repetition_time_s = frame_time_for(0.0003)   # 128 x 0.3 ms = 38.4 ms
     cfg.tdm_mimo                = False
     # ── Chirp (cfg_simo_chirp.json) ──────────────────────────────────────────
     cfg.chirp.start_frequency_Hz = 58.0e9
@@ -96,6 +129,7 @@ def build_config(chirp: str = "current"):
         cfg.chirp_repetition_time_s = _PREVIOUS["chirp_repetition_time_s"]
         cfg.chirp.sample_rate_Hz    = _PREVIOUS["sample_rate_Hz"]
         cfg.chirp.hp_cutoff_Hz      = _PREVIOUS["hp_cutoff_Hz"]
+        cfg.frame_repetition_time_s = frame_time_for(_PREVIOUS["chirp_repetition_time_s"])
     return cfg
 
 

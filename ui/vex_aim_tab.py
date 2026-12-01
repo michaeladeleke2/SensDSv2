@@ -149,16 +149,13 @@ def _apply_jet(normalized: np.ndarray) -> np.ndarray:
     return (np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)
 
 
-# The model is shown as many frames as the Collect tab records for a sample:
-# round(duration / 0.15), so a "3 s" sample is 20 frames (about 2 s of radar).
-# Single Command takes that many for its duration; RoboSoccer takes 20. The
-# Test tab does the same (ui/test_tab.py).
-def _frames_for(duration_s: float) -> int:
-    return max(1, round(duration_s / 0.15))        # collect_tab.py
+# The model is shown as many frames as the Collect tab records for a sample
+# (core/radar.py frames_for): a "3 s" sample is 52 frames, 2 s of radar at
+# 38.4 ms a frame. Single Command takes that many for its duration; RoboSoccer
+# takes 52. The Test tab does the same (ui/test_tab.py).
+from core.radar import current_frame_s, frames_for as _frames_for
 
-
-_MODEL_FRAMES = _frames_for(3.0)   # 20
-_FRAME_S = 0.1
+_MODEL_FRAMES = _frames_for(3.0)   # 52
 
 
 def _frames_to_pil(frames: list, n_frames: int = _MODEL_FRAMES):
@@ -384,7 +381,7 @@ class VexAimTab(QtWidgets.QWidget):
         self._hf_processor   = None
         self._id2label: dict = {}
 
-        self._frame_buf: deque     = deque(maxlen=50)   # 5 s at 10 fps — holds >1 full epoch
+        self._frame_buf: deque     = deque(maxlen=200)  # 5 s at up to 39 fps, more than one 52-frame picture
         self._capturing            = False
         self._capture_frames: list = []
         self._capture_target       = _MODEL_FRAMES
@@ -809,7 +806,7 @@ class VexAimTab(QtWidgets.QWidget):
         self._log(f"Capturing for {self._duration.value():.1f} s ({self._capture_target} frames)…")
         self.stream_needed.emit(True)   # start radar for this capture window
         # If the radar stops sending, give up after three times the expected time
-        QtCore.QTimer.singleShot(int(self._capture_target * _FRAME_S * 3000 + 2000),
+        QtCore.QTimer.singleShot(int(self._capture_target * current_frame_s() * 3000 + 2000),
                                  self._single_capture_done)
 
     def _single_capture_done(self):

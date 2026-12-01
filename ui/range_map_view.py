@@ -19,6 +19,7 @@ import numpy as np
 from PyQt6 import QtCore, QtWidgets
 
 from core import range_map as RM
+from core.radar import current_frame_s
 from core.reference_image import current_jet_vmin
 from ui import app_colors
 
@@ -120,7 +121,7 @@ class RangeMapView(QtWidgets.QWidget):
         self._plot = live.LiveRangePlot(
             history_length=self._history_length,
             range_m=self._range_m[lo:hi + 1],
-            frame_repetition_time_s=RM.FRAME_TIME_S,
+            frame_repetition_time_s=current_frame_s(),   # the radar's (core/radar.py)
             jet_vmin=self._jet_vmin,
             title=title,
         )

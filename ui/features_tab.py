@@ -138,7 +138,7 @@ class FeatureWorker(QtCore.QObject):
                     return
                 if cube.ndim != 4:
                     continue
-                summary, series = PF.extract(cube, s.get("chirp_rep_s"))
+                summary, series = PF.extract(cube, s.get("chirp_rep_s"), s.get("frame_s"))
                 out.append({
                     "student": s["student"],
                     "gesture": s["gesture"],
@@ -149,6 +149,7 @@ class FeatureWorker(QtCore.QObject):
                     "png": PF.png_for_sample(s["path"]),
                     "summary": summary,
                     "series": series,
+                    "frame_s": s.get("frame_s") or PF.FRAME_S,
                 })
             if not out:
                 self.error.emit("No usable raw samples found.")
@@ -173,10 +174,11 @@ class _PreviewJob(QtCore.QRunnable):
 
     def run(self):
         try:
-            from core.physical_features import chirp_for_folder
-            chirp_s = chirp_for_folder(os.path.dirname(self._path))
+            from core.physical_features import chirp_for_folder, frame_for_folder
+            folder = os.path.dirname(self._path)
             outcome = ("ready", SP.compute(np.load(self._path), mode=self._mode,
-                                           chirp_s=chirp_s))
+                                           chirp_s=chirp_for_folder(folder),
+                                           frame_s=frame_for_folder(folder)))
         except Exception as e:
             outcome = ("failed", str(e))
         try:
@@ -698,7 +700,7 @@ class FeaturesTab(QtWidgets.QWidget):
         self._detail_meta.setText(
             f"<b>{record['gesture']}</b> &nbsp;·&nbsp; {record['student']}<br>"
             f"{record['name']}<br>"
-            f"{n_frames} frames &nbsp;·&nbsp; {n_frames * PF.FRAME_S:.1f} s"
+            f"{n_frames} frames &nbsp;·&nbsp; {n_frames * record.get('frame_s', PF.FRAME_S):.1f} s"
         )
 
         xk = self._x_combo.currentData()

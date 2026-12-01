@@ -19,14 +19,15 @@ DISPLAY_SECONDS = 5   # seconds of rolling history to show
 
 # ── Derived display constants ─────────────────────────────────────────────────
 # Defaults describe the STFT method (the historical behavior):
-# COLS_PER_FRAME (= 2) new STFT columns arrive every frame (0.1 s = 10 fps)
+# COLS_PER_FRAME (= 2) new STFT columns arrive every frame (FRAME_TIME_S,
+# 38.4 ms: a frame lasts its 128 chirps of 0.3 ms; it was 0.1 s)
 # STFT_NFFT = 1024, STFT_SHIFT = 56, so COLS_PER_FRAME = 128 // 56 = 2
 #
 # The Infineon SDK method has different dimensions (512 bins, 1 column/frame),
 # so the widget rebuilds its buffer and axes via set_method() when it changes.
 FREQ_BINS        = STFT_NFFT                              # 1024 Doppler bins
-COLS_PER_SECOND  = int(round(COLS_PER_FRAME / FRAME_TIME_S))  # 2/0.1 = 20 cols/s
-BUFFER_WIDTH     = DISPLAY_SECONDS * COLS_PER_SECOND          # 100 cols = 5 s
+COLS_PER_SECOND  = int(round(COLS_PER_FRAME / FRAME_TIME_S))  # 2/0.0384 = 52 cols/s
+BUFFER_WIDTH     = DISPLAY_SECONDS * COLS_PER_SECOND          # 260 cols = 5 s
 
 
 def _viz_style(c: dict) -> str:
@@ -658,8 +659,11 @@ class VisualizeTab(QtWidgets.QWidget):
         self._update_readout()
 
     def _reference_history_frames(self) -> int:
-        # Cover the same seconds as the time window, at the radar's frame rate.
-        return max(10, int(round(self.spectrogram.time_window() * 10)))
+        # Cover the same seconds as the time window, at the radar's frame rate
+        # (num_chirps x chirp per frame: about 26 per second, 39 with the
+        # previous chirp; it was 10).
+        from core.radar import current_frame_s
+        return max(10, int(round(self.spectrogram.time_window() / current_frame_s())))
 
     def _open_reference(self):
         if self._reference is not None:
@@ -709,9 +713,11 @@ class VisualizeTab(QtWidgets.QWidget):
         self._sync_main_view()
 
     def on_radar_chirp_changed(self, mode: str):
-        # The plot's speed range is fixed when it is built, so rebuild it.
-        if self._reference is not None:
+        # The plots' speed range and history (frames per second) are fixed
+        # when they are built, so rebuild them.
+        if self._reference is not None or self._range_view is not None:
             self._close_reference()
+            self._close_range()
             self._sync_main_view()
         self._update_readout()
 
@@ -816,6 +822,7 @@ class VisualizeTab(QtWidgets.QWidget):
         self._sync_main_view()
 
     def _update_readout(self):
+        from core.radar import current_frame_s
         rv = self._range_view
         if rv is not None:
             s = RM.get_settings()
@@ -824,7 +831,7 @@ class VisualizeTab(QtWidgets.QWidget):
                 f"Drawn by       range_map_live.py\n"
                 f"Antenna        {RM.ANTENNA}\n"
                 f"Mode           {'MTI (moving only)' if rv.mode == 'mti' else 'raw (no MTI)'}\n"
-                f"History        {frames} frames ({frames / 10:.0f} s)\n"
+                f"History        {frames} frames ({frames * current_frame_s():.0f} s)\n"
                 f"Range          0 to {RM.RANGE_MAX_M} m, 512 bins\n"
                 f"Shown          {s['min']:.2f} to {s['max']:.2f} m\n"
                 f"Color floor    {rv.jet_vmin:.0f} dB (jet_vmin)\n"
@@ -842,7 +849,7 @@ class VisualizeTab(QtWidgets.QWidget):
             self._readout.setText(
                 f"Drawn by       reference script\n"
                 f"Antenna        {REF_ANTENNA}\n"
-                f"History        {frames} frames ({frames / 10:.0f} s)\n"
+                f"History        {frames} frames ({frames * current_frame_s():.0f} s)\n"
                 f"Velocity       +/-{current_max_speed():.2f} m/s{chirp_note}\n"
                 f"Color floor    {ref.jet_vmin:.0f} dB (jet_vmin)\n"
                 f"Redraw         {ref.redraws_per_second:.0f} per second\n"
@@ -892,7 +899,8 @@ class SpectrogramWidget(pg.GraphicsLayoutWidget):
         self._freq_bins = method_freq_bins(self._method)
         cols_per_frame  = method_cols_per_frame(self._method)
         self._max_vel   = method_max_velocity(self._method)
-        self._cols_per_second = max(1, int(round(cols_per_frame / FRAME_TIME_S)))
+        from core.radar import current_frame_s     # the radar's, per chirp
+        self._cols_per_second = max(1, int(round(cols_per_frame / current_frame_s())))
         self._width     = max(2, int(round(self._display_seconds
                                            * self._cols_per_second)))
         self._buffer    = np.full((self._freq_bins, self._width),

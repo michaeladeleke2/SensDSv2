@@ -34,7 +34,7 @@ N_SAMPLE = 256
 N_CHIRP = 128
 RANGE_FFT_SIZE = N_SAMPLE * 4
 N_RANGE_BINS = RANGE_FFT_SIZE // 2
-FRAME_TIME_S = 0.1
+FRAME_TIME_S = 0.0384      # num_chirps x 0.3 ms chirp (core/radar.py; it was 0.1)
 ANTENNA = 0
 
 _listeners = []

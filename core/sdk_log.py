@@ -19,7 +19,7 @@ warnings and errors, is written straight through, so print() still behaves.
 "Packet loss" means the radar dropped USB packets on the way to the host.
 RadarStream already skips a dropped frame and keeps streaming, so it is not
 fatal — but a steady stream of them means frames are arriving slower than the
-configured 10 fps, and a 3-second capture will take longer than 3 seconds. That
+configured frame rate (about 26 fps), and a 3-second capture will take longer than 3 seconds. That
 is worth knowing, so the messages are summarized on a timer rather than thrown
 away, and the running totals stay available through stats().
 """
@@ -107,7 +107,7 @@ class _Tap:
         self._emit(
             f"[SensDS] Infineon SDK: {new} dropped-packet notices in the last "
             f"{gap:.0f}s ({self.total} total). Frames are arriving slower than "
-            f"10 fps, so captures will run long.\n".encode()
+            f"the configured rate, so captures will run long.\n".encode()
         )
 
     def _handle(self, line: bytes):

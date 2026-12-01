@@ -40,7 +40,10 @@ F_CENTER = (F_START + F_END) / 2
 WAVELENGTH = C / F_CENTER
 CHIRP_REP_S = 0.0003                        # the radar's chirp spacing now (was 0.0002)
 PRF = 1.0 / CHIRP_REP_S                     # 3.33 kHz
-FRAME_S = 0.10                              # 10 fps
+FRAME_S = 0.10                              # seconds per frame before 2026-12-01
+# Since then a frame lasts its chirps (num_chirps x chirp, core/radar.py) and
+# capture_info.json records frame_repetition_time_s; folders without it were
+# recorded at FRAME_S.
 MAX_VELOCITY = PRF * WAVELENGTH / 4         # ±4.11 m/s
 
 
@@ -232,7 +235,8 @@ def _doppler_at_bins(cube: np.ndarray, bins: np.ndarray, antenna: int = 0,
     return db, np.linspace(-vmax, vmax, dfft)
 
 
-def frame_series(cube: np.ndarray, chirp_rep_s: float = CHIRP_REP_S) -> dict:
+def frame_series(cube: np.ndarray, chirp_rep_s: float = CHIRP_REP_S,
+                 frame_s: float = FRAME_S) -> dict:
     """Per-frame physical quantities. Returns a dict of equal-length arrays."""
     cube = np.asarray(cube)
     if cube.ndim != 4:
@@ -268,7 +272,7 @@ def frame_series(cube: np.ndarray, chirp_rep_s: float = CHIRP_REP_S) -> dict:
     upper[has] = np.max(np.where(strong, vel_axis[None, :], -np.inf), axis=1)[has]
     lower[has] = np.min(np.where(strong, vel_axis[None, :], np.inf), axis=1)[has]
 
-    dt = FRAME_S
+    dt = frame_s
     radial = np.zeros(n_frame)
     if n_frame > 1:
         radial[1:] = np.diff(rng_m) / dt
@@ -290,7 +294,7 @@ def frame_series(cube: np.ndarray, chirp_rep_s: float = CHIRP_REP_S) -> dict:
     }
 
 
-def summarize(series: dict) -> dict:
+def summarize(series: dict, frame_s: float = FRAME_S) -> dict:
     """Collapse a per-frame series into one row of summary features."""
     rng = series["range_m"]
     vel = series["velocity_ms"]
@@ -327,7 +331,7 @@ def summarize(series: dict) -> dict:
         "doppler_spread_ms": float(spread.mean()),
         "doppler_spread_max_ms": float(spread.max()),
         "direction_changes": float(direction_changes),
-        "motion_duration_s": float(moving.sum() * FRAME_S),
+        "motion_duration_s": float(moving.sum() * frame_s),
         "energy_peak": float(energy.max()),
         "energy_mean": float(energy.mean()),
         "n_frames": float(n),
@@ -348,10 +352,13 @@ def _csv_value(x) -> str:
     return f"{x:.6g}" if np.isfinite(x) else ""
 
 
-def extract(cube: np.ndarray, chirp_rep_s: float | None = None):
+def extract(cube: np.ndarray, chirp_rep_s: float | None = None,
+            frame_s: float | None = None):
     """Returns (summary_dict, frame_series_dict)."""
-    series = frame_series(cube, CHIRP_REP_S if chirp_rep_s is None else chirp_rep_s)
-    return summarize(series), series
+    frame_s = FRAME_S if frame_s is None else frame_s
+    series = frame_series(cube, CHIRP_REP_S if chirp_rep_s is None else chirp_rep_s,
+                          frame_s)
+    return summarize(series, frame_s), series
 
 
 def chirp_for_folder(folder: str) -> float:
@@ -365,6 +372,20 @@ def chirp_for_folder(folder: str) -> float:
         return value if value > 0 else CHIRP_REP_S
     except Exception:
         return CHIRP_REP_S
+
+
+def frame_for_folder(folder: str) -> float:
+    """
+    Seconds per frame a gesture folder's samples were recorded at, from its
+    capture_info.json, or FRAME_S (0.1 s) for folders from before it was
+    recorded there.
+    """
+    try:
+        with open(os.path.join(folder, "capture_info.json")) as f:
+            value = float(json.load(f).get("frame_repetition_time_s", FRAME_S))
+        return value if value > 0 else FRAME_S
+    except Exception:
+        return FRAME_S
 
 
 # ── Dataset scanning ─────────────────────────────────────────────────────────
@@ -408,6 +429,7 @@ def scan_samples(data_root: str | None = None) -> list:
                     "gesture": gesture,
                     "name": os.path.basename(p),
                     "chirp_rep_s": chirp_for_folder(gdir),
+                    "frame_s": frame_for_folder(gdir),
                 })
     return out
 

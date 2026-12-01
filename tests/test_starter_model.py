@@ -125,9 +125,16 @@ def test_a_bundled_starter_model_is_used_first(monkeypatch):
 
 
 def test_the_model_sees_as_many_frames_as_a_collect_sample():
-    # The Collect tab records round(duration / 0.15) frames: a "3 s" sample is 20
-    assert T._frames_for(3.0) == 20 and T._MODEL_FRAMES == 20
-    cube = np.random.default_rng(0).normal(size=(30, 3, 128, 256))
-    a = np.asarray(T._frames_to_pil(list(cube), n_frames=20))
-    b = np.asarray(T._frames_to_pil(list(cube[-20:])))
+    # The Collect tab records round(duration / 0.15 * 0.1 / 0.0384) frames:
+    # a "3 s" sample is 52, 2 s at 38.4 ms a frame (20 at the earlier 0.1 s)
+    assert T._frames_for(3.0) == 52 and T._MODEL_FRAMES == 52
+    # the same counts as the web version's numFramesFor (tests/collect.test.js)
+    expected = {1.0: 17, 1.5: 26, 2.0: 35, 2.5: 43, 3.0: 52, 3.5: 61, 4.0: 69,
+                4.5: 78, 5.0: 87, 5.5: 95, 6.0: 104, 6.5: 113, 7.0: 122,
+                7.5: 130, 8.0: 139, 8.5: 148, 9.0: 156, 9.5: 165, 10.0: 174,
+                2.3: 40, 2.25: 39, 0.2: 3}
+    assert {d: T._frames_for(d) for d in expected} == expected
+    cube = np.random.default_rng(0).normal(size=(60, 3, 128, 256))
+    a = np.asarray(T._frames_to_pil(list(cube), n_frames=52))
+    b = np.asarray(T._frames_to_pil(list(cube[-52:]), n_frames=52))
     assert np.array_equal(a, b)

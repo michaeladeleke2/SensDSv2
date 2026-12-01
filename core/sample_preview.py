@@ -38,12 +38,13 @@ RANGE_FIGSIZE = (6.4, 3.6)
 DPI = 100
 
 
-def compute(cube, mode=None, chirp_s=None) -> dict:
+def compute(cube, mode=None, chirp_s=None, frame_s=None) -> dict:
     """
     cube: (n_frame, n_ant, n_chirp, n_sample). Returns dict(doppler (n_frame,
     bins) dB oldest first, range_map (n_frame, n_bins) dB, range_m, n_frame,
     mode, chirp_s). chirp_s: the chirp spacing the sample was recorded
-    with (capture_info.json), for its speed range.
+    with (capture_info.json), for its speed range; frame_s: its seconds per
+    frame (0.1 s for folders recorded before frames lasted their chirps).
     """
     cube = np.asarray(cube)
     if cube.ndim != 4:
@@ -60,7 +61,7 @@ def compute(cube, mode=None, chirp_s=None) -> dict:
     range_map_db, range_m = v1.compute_range_map(cube, antenna=RM.ANTENNA, mode=mode)
     return {"doppler": np.array(history, copy=True), "range_map": range_map_db,
             "range_m": range_m, "n_frame": n_frame, "mode": mode,
-            "chirp_s": chirp_s}
+            "chirp_s": chirp_s, "frame_s": frame_s or 0.1}
 
 
 def _png(fig, figsize, dpi):
@@ -111,7 +112,7 @@ def render_range(pre: dict, scale: float = 1.0) -> bytes:
     try:
         fig = v1.plot_range_map(
             pre["range_map"][:, lo:hi + 1], pre["range_m"][lo:hi + 1],
-            duration_s=pre["n_frame"] * RM.FRAME_TIME_S,
+            duration_s=pre["n_frame"] * pre.get("frame_s", 0.1),
             jet_vmin=current_jet_vmin(), title=title,
         )
     finally:

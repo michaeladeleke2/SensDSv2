@@ -25,6 +25,7 @@ import pyqtgraph as pg
 from PyQt6 import QtCore, QtGui, QtWidgets
 
 from core import range_map as RM
+from core.radar import current_frame_s
 from core.curve_explain import explain_fit, explain_peaks
 from core.curve_fit import (
     MODEL_DAMPED, MODEL_EXP, MODEL_LABELS, MODEL_LINEAR, MODEL_POLYNOMIAL,
@@ -50,8 +51,11 @@ MIN_TRACE_POINTS = 10
 STILL_BAND = 0.1        # m/s around 0 that Auto Fit ignores on the spectrogram
 IDLE_TEXT = "Freeze the display, trace a curve (or press Auto Fit), then fit a model to it."
 
-# Raw frames kept for the reference drawing: one window's worth.
-FRAME_WINDOW = int(round(DISPLAY_SECONDS / FRAME_TIME_S))
+# Raw frames kept for the reference drawing: one window's worth, at the
+# radar's frame rate (num_chirps x chirp per frame, core/radar.py)
+def _frame_window() -> int:
+    from core.radar import current_frame_s
+    return int(round(DISPLAY_SECONDS / current_frame_s()))
 
 
 def _curve_fit_style(c: dict) -> str:
@@ -202,7 +206,7 @@ class CurveFitTab(QtWidgets.QWidget):
         self._frozen = False
         self._frozen_spec = None
         self._reference_frozen = False
-        self._raw_frames = deque(maxlen=FRAME_WINDOW)
+        self._raw_frames = deque(maxlen=_frame_window())
         self._tracing = False
         self._drawing = False
         self._points = []
@@ -232,7 +236,7 @@ class CurveFitTab(QtWidgets.QWidget):
         from core.radar import current_max_speed
         self._max_vel = (current_max_speed() if self._method == METHOD_INFINEON
                          else method_max_velocity(self._method))
-        self._cols_per_second = max(1, int(round(cols_per_frame / FRAME_TIME_S)))
+        self._cols_per_second = max(1, int(round(cols_per_frame / current_frame_s())))
         self._width = max(2, int(round(DISPLAY_SECONDS * self._cols_per_second)))
         self._buffer = np.full((self._freq_bins, self._width), DB_MIN,
                                dtype=np.float32)
@@ -287,7 +291,7 @@ class CurveFitTab(QtWidgets.QWidget):
         if self._kind == "range":
             s = RM.get_settings()
             dr = self._range_step()
-            self._img.setTransform(QtGui.QTransform().scale(RM.FRAME_TIME_S, dr).translate(0, -0.5))
+            self._img.setTransform(QtGui.QTransform().scale(current_frame_s(), dr).translate(0, -0.5))
             self._plot.setXRange(0, DISPLAY_SECONDS, padding=0)
             self._plot.setYRange(s["min"], s["max"], padding=0)
             self._plot.setLabel('left', 'Distance from radar', units='m')
@@ -313,7 +317,7 @@ class CurveFitTab(QtWidgets.QWidget):
         self._range_step()
         self._range_hist = None
         self._range_thread = QtCore.QThread(self)
-        self._range_worker = RangeWorker(FRAME_WINDOW, RM.mode())
+        self._range_worker = RangeWorker(_frame_window(), RM.mode())
         self._range_worker.moveToThread(self._range_thread)
         self._range_worker.history_ready.connect(self._on_range_history)
         self._range_worker.failed.connect(lambda msg: self._set_status(f"Range map: {msg}", error=True))
@@ -738,7 +742,9 @@ class CurveFitTab(QtWidgets.QWidget):
         if self._frozen:
             self._resume()
         self._clear_trace(quiet=True)
-        self._raw_frames.clear()
+        self._raw_frames = deque(maxlen=_frame_window())     # a new frame rate too
+        if self._kind == "range":
+            self._start_range()
         self._apply_method_dims()
         self._col = 0
         self._rescale_axes()
@@ -771,7 +777,7 @@ class CurveFitTab(QtWidgets.QWidget):
                 self._freq_bins / 2, "Velocity", "m/s")
 
     def _time_step(self):
-        return RM.FRAME_TIME_S if self._kind == "range" else self._time_scale
+        return current_frame_s() if self._kind == "range" else self._time_scale
 
     # ── tracing ──────────────────────────────────────────────────────────────
 
