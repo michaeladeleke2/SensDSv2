@@ -84,9 +84,9 @@ hiddenimports += [
 ]
 
 # ── Base model for offline training ──────────────────────────────────────────
-# Optional. Populate models/ with `python tools/fetch_base_model.py` before
-# building and the app can train with no internet at all; without it the Train
-# tab has to reach HuggingFace once.
+# Optional. Populate models/ with `python tools/fetch_base_model.py` (the
+# Doppler SSL encoder) before building and the app can train with no internet
+# at all; without it the Train tab downloads the encoder once.
 models_dir = SPEC_DIR / 'models'
 if models_dir.is_dir() and any(models_dir.iterdir()):
     datas.append((str(models_dir), 'models'))
@@ -95,6 +95,10 @@ else:
     print("SPEC: no models/ directory — the Train tab will need internet once.")
 
 hiddenimports += [
+    # The team's Doppler SSL package (radar_gesture/), imported inside the
+    # Train tab's worker and the Test tab's model loader
+    'radar_gesture', 'radar_gesture.preprocess', 'radar_gesture.data', 'radar_gesture.model',
+    'radar_gesture.train', 'radar_gesture.infer', 'torchvision.models', 'core.ssl_encoder',
     'transformers.models.auto',
     'transformers.models.vit',
     'transformers.models.convnext',

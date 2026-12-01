@@ -209,6 +209,14 @@ class ModelLoadWorker(QtCore.QObject):
     @QtCore.pyqtSlot()
     def run(self):
         try:
+            # A Doppler SSL model (the Train tab's, the package's format) loads
+            # with the package; processor None marks it (core/gesture_models.py)
+            from core import gesture_models as GM
+            if GM.is_ssl_model(self._path):
+                model, id2label, classes = GM.load_ssl(self._path)
+                name = os.path.basename(self._path.rstrip("/\\"))
+                self.success.emit(model, None, id2label, name, classes)
+                return
             from transformers import AutoModelForImageClassification, AutoImageProcessor
             processor = AutoImageProcessor.from_pretrained(self._path)
             model     = AutoModelForImageClassification.from_pretrained(
@@ -259,6 +267,15 @@ class InferenceWorker(QtCore.QObject):
                 )
                 return
 
+            from core import gesture_models as GM
+            if GM.is_ssl(self._model):
+                if len(self._frames) < 10:
+                    self.error.emit("Not enough radar frames. Connect the radar first.")
+                    return
+                from core.radar import running_chirp_s
+                self.result.emit(GM.ssl_predict(self._model, self._frames, self._n_frames,
+                                                running_chirp_s()))
+                return
             img = _frames_to_pil(self._frames, self._n_frames)
             if img is None:
                 self.error.emit("Not enough radar frames. Connect the radar first.")

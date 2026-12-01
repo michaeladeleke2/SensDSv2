@@ -52,8 +52,7 @@ REQUIRED = [
 OPTIONAL = [
     ("Infineon radar SDK", ["ifxradarsdk/__init__.py", "ifxradarsdk"],
      "live radar streaming will be unavailable"),
-    ("bundled base model", ["models/vit-small-patch16-224/config.json",
-                            "models/vit-base-patch16-224/config.json"],
+    ("bundled Doppler SSL encoder", ["models/doppler_ssl_encoder/model.safetensors"],
      "the Train tab will need internet the first time"),
 ]
 

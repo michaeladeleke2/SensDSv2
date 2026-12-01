@@ -366,6 +366,14 @@ class ModelLoadWorker(QtCore.QObject):
     @QtCore.pyqtSlot()
     def run(self):
         try:
+            # A Doppler SSL model (the Train tab's, the package's format) loads
+            # with the package; processor None marks it (core/gesture_models.py)
+            from core import gesture_models as GM
+            if GM.is_ssl_model(self._path):
+                model, id2label, classes = GM.load_ssl(self._path)
+                name = self._name or os.path.basename(self._path.rstrip("/\\"))
+                self.success.emit(model, None, id2label, name, classes)
+                return
             from transformers import AutoModelForImageClassification, AutoImageProcessor
             processor = AutoImageProcessor.from_pretrained(self._path)
             model     = AutoModelForImageClassification.from_pretrained(
@@ -421,6 +429,14 @@ class InferenceWorker(QtCore.QObject):
                 )
                 return
 
+            from core import gesture_models as GM
+            if GM.is_ssl(self._model):
+                if len(self._frames) < 10:
+                    self.error.emit("Not enough frames for inference.")
+                    return
+                self.result.emit(GM.ssl_predict(self._model, self._frames,
+                                                self._n_frames or _MODEL_FRAMES, self._chirp_s))
+                return
             img = _frames_to_pil(self._frames, self._previous, self._n_frames,
                                  self._chirp_s)
             if img is None:
@@ -1782,9 +1798,14 @@ class TestTab(QtWidgets.QWidget):
         if not frames:
             return
         try:
-            pil_img = _frames_to_pil(frames, self._previous_chk.isChecked(),
-                                     self._last_n_frames or _MODEL_FRAMES,
-                                     self._last_chirp_s)
+            from core import gesture_models as GM
+            if GM.is_ssl(self._model):     # what a Doppler SSL model sees
+                pil_img = GM.ssl_preview(frames, self._last_n_frames or _MODEL_FRAMES,
+                                         self._last_chirp_s)
+            else:
+                pil_img = _frames_to_pil(frames, self._previous_chk.isChecked(),
+                                         self._last_n_frames or _MODEL_FRAMES,
+                                         self._last_chirp_s)
             if pil_img is None:
                 return
             # PIL → numpy → QImage → QPixmap
@@ -1935,6 +1956,9 @@ class TestTab(QtWidgets.QWidget):
         self._model_load_worker = worker
 
     def _on_model_loaded(self, model, processor, id2label, name, classes):
+        # "Previous spectrogram" is the starter model's (ViT) picture; a Doppler
+        # SSL model (processor None) always sees the package's own input
+        self._previous_chk.setVisible(processor is not None)
         self._loading      = False
         self._starter_btn.setEnabled(True)
         self._model        = model

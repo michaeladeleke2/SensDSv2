@@ -62,7 +62,7 @@ SensDSv2/
     ├── range_map_view.py        # Live range map, drawn by range_map_live.py
     ├── curve_fit_tab.py         # Curve Fit tab
     ├── collect_tab.py           # Gesture data collection
-    ├── train_tab.py             # ViT model training
+    ├── train_tab.py             # Fine-tunes the Doppler SSL encoder (radar_gesture/)
     └── test_tab.py              # Model testing and robot simulation
 ```
 
@@ -114,6 +114,14 @@ SensDSv2/
 - Runs training on QThread — live loss/accuracy chart + log text update per epoch
 - Auto-detects device: CUDA → MPS → CPU
 - Saves trained model to `~/SensDSv2_data/models/` as a Hugging Face model directory
+
+### Train tab: the team's Doppler SSL encoder (2026-12-01)
+- The Train tab fine-tunes the team's pretrained **Doppler SSL encoder** (a ResNet-18 trained without labels, SimCLR, on 3,343 SensDS recordings) with the team's package, **exactly as given**: `radar_gesture/` is the package's code unchanged (`tests/test_doppler_ssl.py` checks every file's SHA-256), and the worker calls its `finetune()` with its own defaults. ViT training is gone; ViT models (the starter model, older models) still load in the Test and VEX AIM tabs
+- Clips: every raw recording the Collect tab saved (`sample_NNN_raw.npy`, about 2 s), turned into the package's model input with `clip_to_image` (raw, antenna 0) at its folder's chirp speed range (4.112 m/s for 0.3 ms, 6.169 m/s for 0.2 ms), gathered into the package's `Dataset` (its README, case C)
+- Recipe (the package's defaults): head initialised to the class means of the encoder's features; 150 steps of AdamW (encoder lr 3e-4, head lr 1e-3, weight decay 0.05, cosine schedule), batches of 32, augmentation, label smoothing 0.1, seed 0, device auto
+- **Held-out students** (default 1): the package's `holdout` — a check run without them, scored on them (accuracy per gesture and a confusion table in the log), then the final model on everyone (`refit`). One student: `holdout=0.2`; 0: no check
+- The encoder (`core/ssl_encoder.py`) is downloaded once from the web version (`assets/models/doppler_ssl_encoder/`, each file checked against its SHA-256) into `~/SensDSv2_data/models/doppler_ssl_encoder`; `python tools/fetch_base_model.py` puts it in `models/` for a build, and then nothing is downloaded
+- The model folder is the package's `save_model` output (`model.safetensors`, `config.json`, `preprocessor_config.json`); the Test and VEX AIM tabs load it with the package's `load_model` and predict with its `predict_clip` on the last 52 frames (`core/gesture_models.py`). The web version runs a line-for-line port of the same code, checked against the package
 
 ### Step 7 — ui/test_tab.py
 - Requires a trained model directory to be loaded before use

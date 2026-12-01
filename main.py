@@ -78,7 +78,7 @@ def _show_report(code: int, text: str):
 
 def _self_test_report(out: list) -> int:
     """Append the report lines to `out`; return 0 if all required parts load."""
-    from ui.train_tab import _MODEL_OPTIONS, _app_dir, model_is_available_offline
+    from ui.train_tab import _app_dir, encoder_status
 
     checks = [
         ("Qt GUI", lambda: __import__("PyQt6.QtWidgets", fromlist=["x"]), True),
@@ -88,6 +88,8 @@ def _self_test_report(out: list) -> int:
         ("torchvision", lambda: __import__("torchvision"), True),
         ("model loading (transformers)", lambda: __import__(
             "transformers", fromlist=["AutoModelForImageClassification"]), True),
+        ("gesture model package (radar_gesture)", lambda: __import__(
+            "radar_gesture", fromlist=["finetune"]), True),
         ("image handling (Pillow)", lambda: __import__("PIL.Image", fromlist=["x"]), True),
         ("reference view (matplotlib)", lambda: __import__(
             "matplotlib.backends.backend_qtagg", fromlist=["x"]), True),
@@ -115,11 +117,8 @@ def _self_test_report(out: list) -> int:
                 out.append(f"  --    {label} unavailable ({type(exc).__name__})")
 
     out.append("")
-    for key, model_id in _MODEL_OPTIONS.items():
-        offline = model_is_available_offline(model_id)
-        out.append(f"  {'ok  ' if offline else '--  '}  base model {key}: "
-                   + ("bundled, trains offline" if offline
-                      else "not bundled, needs internet once"))
+    ready, text = encoder_status()
+    out.append(f"  {'ok  ' if ready else '--  '}  Doppler SSL encoder: {text}")
 
     out.append("")
     if failures:
