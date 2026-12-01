@@ -1,23 +1,24 @@
 """
 core/starter_model.py
 
-The starter model: a three-gesture model (idle, push, swipe_right) that
-students can use in the Test tab and the Maze before training their own. It
-replaced the six-gesture model on 2026-11-30: on 92 recordings of idle and push
-it got 96% right, drawn the previous way, where the six-gesture model got 32%
-(the web version's docs/procedures/test_model.md).
+The starter model: a three-gesture model (idle, push, swipe_left) that
+students can use in the Test tab and the Maze before training their own.
+Since 2026-12-01 it uses the Train tab's backbone: the team's Doppler SSL
+encoder fine-tuned with its recipe (Michael_v5, 142 recordings, held-out check
+96.4%), a GestureModel folder exactly as the package (radar_gesture/) saves
+it, which the Test tab loads with the package (core/gesture_models.py).
 
-At 343 MB it is too big for the git repository, so it is published once, with
-the web version of SensDS, as float16 weights split into parts (predictions
-match the float32 original). The first time it is used it is downloaded from
-there, each part checked against the manifest, widened back to float32, and
-saved as an ordinary model folder:
+At 45 MB it is kept out of the git repository and published once, with the
+web version of SensDS (float32, unchanged, in parts listed in a manifest). The
+first time it is used it is downloaded from there, each part checked against
+the manifest, and saved as an ordinary model folder:
 
-    ~/SensDSv2_data/models/starter_three_class/
+    ~/SensDSv2_data/models/starter_ssl/
 
 which "Load Model" can also open. A packaged app can carry the same folder as
-models/starter_three_class (main.spec bundles models/), and then nothing is
-downloaded.
+models/starter_ssl (main.spec bundles models/), and then nothing is
+downloaded. Float16 weights (the earlier ViT starters were published that way)
+are widened back to float32; everything else is saved as published.
 """
 
 import hashlib
@@ -29,9 +30,9 @@ import sys
 import tempfile
 import urllib.request
 
-STARTER_URL = "https://michaeladeleke2.github.io/sensds-web/assets/models/three_class/"
+STARTER_URL = "https://michaeladeleke2.github.io/sensds-web/assets/models/ssl_starter/"
 STARTER_NAME = "Starter model: three gestures"
-FOLDER = "starter_three_class"
+FOLDER = "starter_ssl"
 MODELS_ROOT = os.path.join(os.path.expanduser("~"), "SensDSv2_data", "models")
 STARTER_DIR = os.path.join(MODELS_ROOT, FOLDER)
 _FILES = ("config.json", "preprocessor_config.json", "model.safetensors")
@@ -102,8 +103,12 @@ def download_starter(progress=None, base_url: str = STARTER_URL, dest: str = STA
     tmp = tempfile.mkdtemp(prefix=".starter-", dir=os.path.dirname(dest))
     try:
         tensors = load_bytes(blob)
-        save_file({k: v.astype(np.float32) for k, v in tensors.items()},
-                  os.path.join(tmp, "model.safetensors"), metadata={"format": "pt"})
+        if any(v.dtype == np.float16 for v in tensors.values()):
+            save_file({k: v.astype(np.float32) if v.dtype == np.float16 else v for k, v in tensors.items()},
+                      os.path.join(tmp, "model.safetensors"), metadata={"format": "pt"})
+        else:                                   # nothing to widen: the published file, byte for byte
+            with open(os.path.join(tmp, "model.safetensors"), "wb") as f:
+                f.write(blob)
         for name in ("config.json", "preprocessor_config.json"):
             with open(os.path.join(tmp, name), "wb") as f:
                 f.write(_get(base_url + name))

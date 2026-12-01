@@ -65,7 +65,8 @@ def _fake_site(tmp):
     from safetensors.numpy import save_file
     site = Path(tmp, "site")
     site.mkdir()
-    w = {"a.weight": np.arange(12, dtype=np.float16).reshape(3, 4) / 4, "b.bias": np.array([-1.5, 2.0], np.float16)}
+    w = {"a.weight": np.arange(12, dtype=np.float16).reshape(3, 4) / 4, "b.bias": np.array([-1.5, 2.0], np.float16),
+         "c.num_batches_tracked": np.array(7802, dtype=np.int64)}
     save_file(w, str(site / "whole.safetensors"), metadata={"format": "pt"})
     blob = (site / "whole.safetensors").read_bytes()
     parts = []
@@ -91,7 +92,7 @@ def test_the_starter_model_downloads_once_and_is_saved_as_float32(monkeypatch):
     server, site, weights = _fake_site(tmp)
     try:
         url = f"http://127.0.0.1:{server.server_address[1]}/"
-        dest = os.path.join(tmp, "models", "starter_three_class")
+        dest = os.path.join(tmp, "models", "starter_ssl")
         monkeypatch.setattr(SM, "STARTER_DIR", dest)
         monkeypatch.setattr(SM, "_bundled_dir", lambda: os.path.join(tmp, "none"))
         assert SM.find_starter() is None
@@ -101,7 +102,10 @@ def test_the_starter_model_downloads_once_and_is_saved_as_float32(monkeypatch):
         assert seen and seen[-1][0] == seen[-1][1]
         got = load_file(os.path.join(dest, "model.safetensors"))
         for k, v in weights.items():
-            assert got[k].dtype == np.float32 and np.array_equal(got[k], v.astype(np.float32))
+            if v.dtype == np.int64:               # batch-norm counters stay integers (Doppler SSL starter)
+                assert got[k].dtype == np.int64 and got[k] == v
+            else:
+                assert got[k].dtype == np.float32 and np.array_equal(got[k], v.astype(np.float32))
         # a damaged part is refused and nothing is replaced
         (site / "model.safetensors.part00").write_bytes(b"x" * 100)
         try:
@@ -110,13 +114,22 @@ def test_the_starter_model_downloads_once_and_is_saved_as_float32(monkeypatch):
         except RuntimeError as e:
             assert "damaged" in str(e)
         assert np.array_equal(load_file(os.path.join(dest, "model.safetensors"))["b.bias"], [-1.5, 2.0])
+        # float32 weights (the Doppler SSL starter) are saved byte for byte as published
+        from safetensors.numpy import save_file as sf
+        sf({"w": np.arange(6, dtype=np.float32), "n": np.array(3, dtype=np.int64)}, str(site / "whole.safetensors"), metadata={"format": "pt"})
+        blob = (site / "whole.safetensors").read_bytes()
+        (site / "model.safetensors.part00").write_bytes(blob)
+        (site / "manifest.json").write_text(json.dumps({"id": "t32", "weights": {"bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest(),
+            "parts": [{"file": "model.safetensors.part00", "bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()}]}}))
+        SM.download_starter(base_url=url, dest=dest)
+        assert Path(dest, "model.safetensors").read_bytes() == blob
     finally:
         server.shutdown()
 
 
 def test_a_bundled_starter_model_is_used_first(monkeypatch):
     tmp = tempfile.mkdtemp()
-    bundled = os.path.join(tmp, "bundle", "models", "starter_three_class")
+    bundled = os.path.join(tmp, "bundle", "models", "starter_ssl")
     os.makedirs(bundled)
     for f in ("config.json", "preprocessor_config.json", "model.safetensors"):
         Path(bundled, f).write_text("x")

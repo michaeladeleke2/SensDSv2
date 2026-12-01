@@ -1302,9 +1302,10 @@ class TestTab(QtWidgets.QWidget):
 
         self._starter_btn = QtWidgets.QPushButton("⭐  Use Starter Model (3 gestures)")
         self._starter_btn.setToolTip(
-            "The three-gesture model that comes with SensDS: idle, push, swipe right.\n"
-            "Downloaded once (about 170 MB), then kept in\n"
-            "SensDSv2_data/models/starter_three_class.")
+            "The three-gesture model that comes with SensDS: idle, push, swipe left.\n"
+            "The team's Doppler SSL encoder fine-tuned with its recipe (the Train\n"
+            "tab's backbone). Downloaded once (about 45 MB), then kept in\n"
+            "SensDSv2_data/models/starter_ssl.")
         self._starter_btn.setStyleSheet("""
             QPushButton {
                 background: white; border: 1px solid #1a3a5c; border-radius: 6px;
@@ -1343,14 +1344,15 @@ class TestTab(QtWidgets.QWidget):
         cf.addWidget(self._classes_lbl)
         layout.addWidget(self._classes_frame)
 
-        # The starter model was trained on spectrograms drawn before the
-        # change note: on for the starter model, off for a student's own
-        self._previous_chk = QtWidgets.QCheckBox("Previous spectrogram (starter model)")
+        # For ViT models trained on the drawing from before the change note
+        # (the earlier starter models); hidden for Doppler SSL models
+        self._previous_chk = QtWidgets.QCheckBox("Previous spectrogram (older ViT models)")
         self._previous_chk.setToolTip(
             "Show the model the spectrogram as SensDS drew it before the October\n"
             "change (range bin, colour scale, and the speed range of the previous\n"
-            "0.2 ms chirp). The starter model was trained on that drawing, so it\n"
-            "is on for the starter model and off for your own models.\n\n"
+            "0.2 ms chirp), for Vision Transformer models trained on that drawing\n"
+            "(the starter models before December 2026). Hidden for the Train tab's\n"
+            "models and the current starter model, which see their own input.\n\n"
             "Only the picture the model sees changes; the radar settings and the\n"
             "other tabs stay as they are.")
         self._previous_chk.setStyleSheet("font-size: 12px;")
@@ -1915,7 +1917,7 @@ class TestTab(QtWidgets.QWidget):
 
     def _on_starter_ready(self, folder):
         if self._starter_token == self._load_token:
-            self._previous_chk.setChecked(True)     # the starter model learned the previous drawing
+            self._previous_chk.setChecked(False)    # a Doppler SSL model sees the package's own input
             self._start_model_load(folder, SM.STARTER_NAME)
 
     def _on_starter_error(self, msg):
@@ -1930,8 +1932,8 @@ class TestTab(QtWidgets.QWidget):
         if not path:
             return
         self._load_token += 1           # a starter download still running is dropped
-        # a student's model learned the current drawing; the starter folder, the previous one
-        self._previous_chk.setChecked(os.path.realpath(path) == os.path.realpath(SM.STARTER_DIR))
+        # off by default; only older ViT models use the previous drawing
+        self._previous_chk.setChecked(False)
         self._start_model_load(path)
 
     def _start_model_load(self, path, name=None):
