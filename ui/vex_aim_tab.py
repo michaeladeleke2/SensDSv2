@@ -202,9 +202,10 @@ class ModelLoadWorker(QtCore.QObject):
     error   = QtCore.pyqtSignal(str)
     done    = QtCore.pyqtSignal()
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, name: str | None = None):
         super().__init__()
         self._path = path
+        self._name = name
 
     @QtCore.pyqtSlot()
     def run(self):
@@ -214,7 +215,7 @@ class ModelLoadWorker(QtCore.QObject):
             from core import gesture_models as GM
             if GM.is_ssl_model(self._path):
                 model, id2label, classes = GM.load_ssl(self._path)
-                name = os.path.basename(self._path.rstrip("/\\"))
+                name = self._name or os.path.basename(self._path.rstrip("/\\"))
                 self.success.emit(model, None, id2label, name, classes)
                 return
             from transformers import AutoModelForImageClassification, AutoImageProcessor
@@ -491,6 +492,20 @@ class VexAimTab(QtWidgets.QWidget):
         self._load_btn.clicked.connect(self._load_model)
         lyt.addWidget(self._load_btn)
 
+        # The Test tab's starter model (idle, push, swipe_left), so the
+        # workbook's pretrained-model activity can drive the real robot. It
+        # loads by itself the first time the tab opens with no model.
+        self._starter_btn = QtWidgets.QPushButton("⭐  Use Starter Model (3 gestures)")
+        self._starter_btn.setObjectName("vex_load_btn")
+        self._starter_btn.setToolTip(
+            "The three-gesture model that comes with SensDS: idle, push, swipe left\n"
+            "(the same one the Test tab uses). Downloaded once (about 45 MB), then\n"
+            "kept in SensDSv2_data/models/starter_ssl.")
+        self._starter_btn.clicked.connect(self._use_starter)
+        lyt.addWidget(self._starter_btn)
+        self._starter_tried = False
+        self._load_token = 0
+
         self._model_lbl = QtWidgets.QLabel("No model loaded.")
         self._model_lbl.setObjectName("vex_model_lbl")
         self._model_lbl.setWordWrap(True)
@@ -726,13 +741,52 @@ class VexAimTab(QtWidgets.QWidget):
         )
         if not path:
             return
+        self._load_token += 1           # a starter download still running is dropped
+        self._start_model_load(path)
 
+    def _use_starter(self):
+        """Load the starter model (downloading it the first time), as the Test tab does."""
+        from ui.test_tab import StarterWorker
+        self._starter_tried = True
+        self._load_token += 1
+        token = self._load_token
+        self._starter_btn.setEnabled(False)
+        self._start_btn.setEnabled(False)
+        self._model_lbl.setText("Starter model: loading…")
+        worker = StarterWorker()
+        thread = QtCore.QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(lambda t: token == self._load_token and self._model_lbl.setText(t))
+        worker.ready.connect(lambda folder: self._on_starter_ready(folder, token))
+        worker.error.connect(lambda msg: token == self._load_token and self._on_model_load_error(msg))
+        worker.done.connect(thread.quit)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(lambda: self._starter_btn.setEnabled(True))
+        thread.start()
+        self._starter_thread = thread
+        self._starter_worker = worker
+
+    def _on_starter_ready(self, folder, token):
+        if token != self._load_token:   # a model folder was picked meanwhile
+            return
+        from core import starter_model as SM
+        self._start_model_load(folder, SM.STARTER_NAME)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._starter_tried and self._model is None:
+            self._starter_tried = True
+            QtCore.QTimer.singleShot(0, self._use_starter)
+
+    def _start_model_load(self, path, name=None):
         self._model_lbl.setText("Loading…")
         self._model_lbl.setStyleSheet("font-size: 11px; color: #e67e22; font-family: Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace;")
         self._load_btn.setEnabled(False)
         self._start_btn.setEnabled(False)
 
-        worker = ModelLoadWorker(path)
+        worker = ModelLoadWorker(path, name)
         thread = QtCore.QThread(self)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
