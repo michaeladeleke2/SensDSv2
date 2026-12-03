@@ -102,6 +102,7 @@ SensDSv2/
 - Collect tab: student name → personal data folder, gesture dropdown with custom label option
 - Batch collection: countdown → capture → preview → save, repeats per sample count
 - Saves both `.npy` (raw spectrogram) and `.png` (jet colormap, 400×300, for ViT training)
+- The countdown (3, 2, 1, orange) and GO! (green, with a bar filling as the frames come in) are shown big over the preview with "Sample N of M" (team feedback: the status line was too hard to see while collecting), as the Maze shows its countdown; the web version does the same
 - Open Data Folder button works on Mac and Windows
 - Verified on macOS (arm64) and Windows (x86_64)
 

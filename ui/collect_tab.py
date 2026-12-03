@@ -270,6 +270,8 @@ def _collect_style(c: dict) -> str:
 class CaptureWorker(QtCore.QObject):
     countdown = QtCore.pyqtSignal(int)
     capturing = QtCore.pyqtSignal()
+    sample_started = QtCore.pyqtSignal(int, int)      # sample number (from 1), samples in the batch
+    capture_progress = QtCore.pyqtSignal(int, int)    # frames so far, frames wanted
     # emits (spectrogram_array, n_frames_used, raw_cube, method): the method it
     # was computed with, since that decides what the arrays are and how the
     # sample is drawn and saved.
@@ -298,6 +300,7 @@ class CaptureWorker(QtCore.QObject):
             if not self._running:
                 self.stopped.emit()
                 return
+            self.sample_started.emit(i + 1, self._num_samples)
 
             for c in range(int(self._delay_s), 0, -1):
                 if not self._running:
@@ -313,9 +316,13 @@ class CaptureWorker(QtCore.QObject):
             # dimensionality (required by PCA), with a timeout so a stalled
             # radar can't hang the capture loop.
             deadline = time.monotonic() + self._duration_s * 3
+            shown = -1
             while (len(self._frames) < self._num_frames
                    and self._running
                    and time.monotonic() < deadline):
+                if len(self._frames) != shown:
+                    shown = len(self._frames)
+                    self.capture_progress.emit(shown, self._num_frames)
                 time.sleep(0.01)
             self._collecting = False
 
@@ -623,6 +630,7 @@ class CollectTab(QtWidgets.QWidget):
         self._preview_stack.addWidget(self._preview_widget)
         self._ref_preview = None
         layout.addWidget(self._preview_stack, 1)   # fills all remaining vertical space
+        self._build_capture_overlay()
 
         bottom_row = QtWidgets.QHBoxLayout()
 
@@ -885,8 +893,10 @@ class CollectTab(QtWidgets.QWidget):
         self._thread = QtCore.QThread()
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
+        self._worker.sample_started.connect(self._on_sample_started)
         self._worker.countdown.connect(self._on_countdown)
         self._worker.capturing.connect(self._on_capturing)
+        self._worker.capture_progress.connect(self._on_capture_progress)
         self._worker.sample_done.connect(self._on_sample_done)
         self._worker.batch_done.connect(self._on_batch_done)
         self._worker.stopped.connect(self._on_stopped)
@@ -896,22 +906,101 @@ class CollectTab(QtWidgets.QWidget):
         if self._worker:
             self._worker.stop()
 
+    # ── the countdown and capture, big over the preview ──────────────────────
+    # Team feedback: the status line at the bottom was too hard to see while
+    # collecting, so the countdown (3, 2, 1, orange) and GO! (green, with a
+    # bar filling as the frames come in) are also shown big over the picture,
+    # with "Sample N of M", as the Maze shows its countdown. The web version
+    # does the same.
+
+    def _build_capture_overlay(self):
+        ov = QtWidgets.QFrame(self._preview_stack)
+        ov.setObjectName("capture_overlay")
+        bg = QtGui.QColor(self._c["bg"])
+        ov.setStyleSheet(
+            f"QFrame#capture_overlay {{ background: rgba({bg.red()}, {bg.green()}, {bg.blue()}, 245);"
+            " border-radius: 6px; }")
+        ov.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        lay = QtWidgets.QVBoxLayout(ov)
+        lay.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+        lay.setSpacing(8)
+        self._ov_sample = QtWidgets.QLabel("")
+        self._ov_big = QtWidgets.QLabel("")
+        self._ov_text = QtWidgets.QLabel("")
+        for lbl in (self._ov_sample, self._ov_big, self._ov_text):
+            lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+            lay.addWidget(lbl)
+        self._ov_bar = QtWidgets.QProgressBar()
+        self._ov_bar.setTextVisible(False)
+        self._ov_bar.setFixedHeight(14)
+        self._ov_bar.setMaximumWidth(420)
+        self._ov_bar.setMinimumWidth(240)
+        self._ov_bar.setStyleSheet(
+            "QProgressBar { background: rgba(0,0,0,30); border: none; border-radius: 7px; }"
+            "QProgressBar::chunk { background: #27ae60; border-radius: 7px; }")
+        lay.addWidget(self._ov_bar, 0, QtCore.Qt.AlignmentFlag.AlignHCenter)
+        ov.hide()
+        self._overlay = ov
+        self._ov_sample_text = ""
+        self._preview_stack.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if obj is self._preview_stack and event.type() == QtCore.QEvent.Type.Resize:
+            self._overlay.setGeometry(self._preview_stack.rect())
+            self._style_overlay_text()
+        return super().eventFilter(obj, event)
+
+    def _style_overlay_text(self, color=None):
+        color = color or getattr(self, "_ov_color", "#e67e22")
+        self._ov_color = color
+        h = max(200, self._preview_stack.height())
+        big = max(72, min(180, h // 3))
+        self._ov_sample.setStyleSheet(f"font-size: {max(16, big // 7)}px; font-weight: bold; color: {self._c['subtext']};")
+        self._ov_big.setStyleSheet(f"font-size: {big}px; font-weight: bold; color: {color};")
+        self._ov_text.setStyleSheet(f"font-size: {max(20, big // 5)}px; font-weight: bold; color: {color};")
+
+    def _show_overlay(self, state, big, text, progress=None):
+        self._style_overlay_text("#e67e22" if state == "countdown" else "#27ae60")
+        self._ov_sample.setText(self._ov_sample_text)
+        self._ov_big.setText(big)
+        self._ov_text.setText(text)
+        self._ov_bar.setVisible(state == "capture")
+        if progress is not None:
+            self._ov_bar.setValue(int(round(progress * 100)))
+        self._overlay.setGeometry(self._preview_stack.rect())
+        self._overlay.show()
+        self._overlay.raise_()
+
+    def _hide_overlay(self):
+        self._overlay.hide()
+
+    def _on_sample_started(self, number, total):
+        self._ov_sample_text = f"Sample {number} of {total}"
+
     def _on_countdown(self, count):
         self._status_msg.setText(f"Get ready... {count}")
         self._status_msg.setStyleSheet(
             "color: #e67e22; font-size: 22px; font-weight: bold;"
         )
+        self._show_overlay("countdown", str(count), "Get ready…")
 
     def _on_capturing(self):
         self._status_msg.setText("⬤  Perform your gesture NOW!")
         self._status_msg.setStyleSheet(
             "color: #c0392b; font-size: 22px; font-weight: bold;"
         )
+        self._ov_bar.setMaximum(100)
+        self._show_overlay("capture", "GO!", "Do your gesture now!", 0.0)
+
+    def _on_capture_progress(self, got, wanted):
+        if self._overlay.isVisible():
+            self._ov_bar.setValue(int(round(100 * got / max(1, wanted))))
 
     def _on_sample_done(self, spectrogram, n_frames, raw_cube, method=None):
         # The method the worker computed with, which is what these arrays are;
         # the combo could have been changed since the capture started.
         method = method or get_method()
+        self._hide_overlay()
         self._samples_collected += 1
         self._progress_bar.setValue(self._samples_collected)
         stem = os.path.join(self._save_dir,
@@ -1002,6 +1091,7 @@ class CollectTab(QtWidgets.QWidget):
         )
 
     def _on_batch_done(self):
+        self._hide_overlay()
         self._cleanup_thread()
         self._status_msg.setText(
             f"✓ All {self._total_samples} samples collected and saved!"
@@ -1013,6 +1103,7 @@ class CollectTab(QtWidgets.QWidget):
         self._stop_btn.setVisible(False)
 
     def _on_stopped(self):
+        self._hide_overlay()
         self._cleanup_thread()
         self._status_msg.setText(
             f"Stopped. {self._samples_collected} samples saved."
